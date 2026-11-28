@@ -112,6 +112,57 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 6,
   },
+  dateCategoryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  dateCategoryPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#ffffff',
+  },
+  dateCategoryPillActive: {
+    backgroundColor: '#007aff',
+    borderColor: '#007aff',
+  },
+  dateCategoryPillText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  dateCategoryPillTextActive: {
+    color: '#ffffff',
+    fontWeight: '700',
+  },
+  datePreviewBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#f5f8fc',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  datePreviewText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: '#1e293b',
+    flex: 1,
+  },
+  daysSubSection: {
+    marginTop: 14,
+  },
+  daysSubLabel: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#64748b',
+    marginBottom: 10,
+  },
   weekdayCard: {
     flex: 1,
     paddingVertical: 12,

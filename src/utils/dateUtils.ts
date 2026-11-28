@@ -45,6 +45,25 @@ export function formatDisplayDate(dateStr: string): string {
 }
 
 /**
+ * Formats a YYYY-MM-DD date string into 'Day, MMM D, YYYY' (e.g. 'Sat, Nov 28, 2026')
+ */
+export function formatDisplayDateWithDay(dateStr: string): string {
+  try {
+    const [yearStr, monthStr, dayStr] = dateStr.split('-');
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(monthStr, 10);
+    const day = parseInt(dayStr, 10);
+    if (!year || !month || !day) return dateStr;
+    const localDate = new Date(year, month - 1, day, 12, 0, 0);
+    const weekday = WEEKDAY_LABELS[WEEKDAY_ORDER[localDate.getDay()]] || '';
+    const monthName = MONTH_LABELS[month - 1] || '';
+    return `${weekday}, ${monthName} ${day}, ${year}`;
+  } catch {
+    return dateStr;
+  }
+}
+
+/**
  * Returns the uppercase Weekday string for a given Date
  */
 export function getWeekdayFromDate(date: Date): Weekday {

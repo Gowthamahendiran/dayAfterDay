@@ -5,8 +5,9 @@ import { LoginScreen } from './src/screens/LoginScreen';
 import { SignupScreen } from './src/screens/SignupScreen';
 import { TodayTasksScreen } from './src/screens/TodayTasksScreen';
 import { CreateTaskScreen } from './src/screens/CreateTaskScreen';
-import { DashboardScreen } from './src/screens/DashboardScreen';
 import { BottomTab } from './src/components/BottomNavigation';
+import { TaskProvider } from './src/context/TaskContext';
+import { WeightProvider } from './src/context/WeightContext';
 import {
   waitForAuthReady,
   fetchUserProfile,
@@ -17,7 +18,7 @@ import {
 } from './src/services/authService';
 import { styles } from './src/styles/app.styles';
 
-export type Screen = 'login' | 'signup' | 'tasks' | 'create-task' | 'dashboard';
+export type Screen = 'login' | 'signup' | 'tasks' | 'create-task';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<Screen>('login');
@@ -158,51 +159,46 @@ export default function App() {
   }
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="auto" />
-      {currentScreen === 'login' && (
-        <LoginScreen
-          onNavigate={setCurrentScreen}
-          onLoginSuccess={handleAuthSuccess}
-        />
-      )}
-      {currentScreen === 'signup' && (
-        <SignupScreen
-          onNavigate={setCurrentScreen}
-          onSignupSuccess={handleAuthSuccess}
-        />
-      )}
-      {currentScreen === 'tasks' && currentUser && (
-        <TodayTasksScreen
-          user={currentUser}
-          onNavigate={setCurrentScreen}
-          onLogout={handleLogout}
-          initialTab={tasksTab}
-          onTabChange={setTasksTab}
-        />
-      )}
-      {currentScreen === 'create-task' && currentUser && (
-        <CreateTaskScreen
-          userId={currentUser.userId}
-          onBack={() => {
-            setTasksTab('Tasks');
-            setCurrentScreen('tasks');
-          }}
-          onSuccess={() => {
-            setTasksTab('Tasks');
-            setCurrentScreen('tasks');
-          }}
-        />
-      )}
-      {currentScreen === 'dashboard' && currentUser && (
-        <DashboardScreen
-          user={currentUser}
-          onLogout={handleLogout}
-          onNavigateTab={(tab) => {
-            if (tab === 'Tasks') setCurrentScreen('tasks');
-          }}
-        />
-      )}
-    </View>
+    <TaskProvider user={currentUser}>
+      <WeightProvider user={currentUser}>
+        <View style={styles.container}>
+          <StatusBar style="auto" />
+          {currentScreen === 'login' && (
+            <LoginScreen
+              onNavigate={setCurrentScreen}
+              onLoginSuccess={handleAuthSuccess}
+            />
+          )}
+          {currentScreen === 'signup' && (
+            <SignupScreen
+              onNavigate={setCurrentScreen}
+              onSignupSuccess={handleAuthSuccess}
+            />
+          )}
+          {currentScreen === 'tasks' && currentUser && (
+            <TodayTasksScreen
+              user={currentUser}
+              onNavigate={setCurrentScreen}
+              onLogout={handleLogout}
+              initialTab={tasksTab}
+              onTabChange={setTasksTab}
+            />
+          )}
+          {currentScreen === 'create-task' && currentUser && (
+            <CreateTaskScreen
+              userId={currentUser.userId}
+              onBack={() => {
+                setTasksTab('Tasks');
+                setCurrentScreen('tasks');
+              }}
+              onSuccess={() => {
+                setTasksTab('Tasks');
+                setCurrentScreen('tasks');
+              }}
+            />
+          )}
+        </View>
+      </WeightProvider>
+    </TaskProvider>
   );
 }

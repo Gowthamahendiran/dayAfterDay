@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -12,8 +12,14 @@ import {
   BackHandler,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Weekday, TaskCategory } from '../types/task';
-import { WEEKDAY_ORDER, WEEKDAY_LABELS } from '../utils/dateUtils';
+import { Weekday, TaskCategory, DateCategory } from '../types/task';
+import {
+  WEEKDAY_ORDER,
+  WEEKDAY_LABELS,
+  formatLocalDate,
+  formatDisplayDate,
+  getWeekdayFromDate,
+} from '../utils/dateUtils';
 import { createTask } from '../services/taskService';
 import { Toast } from '../components/Toast';
 import { styles } from '../styles/createTask.styles';
@@ -66,17 +72,92 @@ const CATEGORIES: {
   },
 ];
 
+const DATE_CATEGORIES: { key: DateCategory; label: string }[] = [
+  { key: 'today', label: 'Today' },
+  { key: 'tomorrow', label: 'Tomorrow' },
+  { key: 'week', label: 'Week' },
+  { key: 'month', label: 'Month' },
+  { key: 'year', label: 'Year' },
+];
+
 export const CreateTaskScreen: React.FC<CreateTaskScreenProps> = ({
   userId,
   onBack,
   onSuccess,
 }) => {
   const [title, setTitle] = useState('');
+  const [dateCategory, setDateCategory] = useState<DateCategory>('today');
   const [selectedDays, setSelectedDays] = useState<Weekday[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<TaskCategory | null>(null);
   const [loading, setLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [isTitleFocused, setIsTitleFocused] = useState(false);
+
+  const dateRangeInfo = useMemo(() => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+    const todayStr = formatLocalDate(today);
+
+    if (dateCategory === 'today') {
+      return {
+        startDate: todayStr,
+        endDate: todayStr,
+        previewLabel: `Today, ${formatDisplayDate(todayStr)}`,
+        autoDays: [getWeekdayFromDate(today)] as Weekday[],
+        needsDaySelection: false,
+      };
+    }
+
+    if (dateCategory === 'tomorrow') {
+      const tomorrow = new Date(today);
+      tomorrow.setDate(today.getDate() + 1);
+      const tomorrowStr = formatLocalDate(tomorrow);
+      return {
+        startDate: tomorrowStr,
+        endDate: tomorrowStr,
+        previewLabel: `Tomorrow, ${formatDisplayDate(tomorrowStr)}`,
+        autoDays: [getWeekdayFromDate(tomorrow)] as Weekday[],
+        needsDaySelection: false,
+      };
+    }
+
+    if (dateCategory === 'week') {
+      const weekEnd = new Date(today);
+      weekEnd.setDate(today.getDate() + 6);
+      const weekEndStr = formatLocalDate(weekEnd);
+      return {
+        startDate: todayStr,
+        endDate: weekEndStr,
+        previewLabel: `This Week (${formatDisplayDate(todayStr)} – ${formatDisplayDate(weekEndStr)})`,
+        autoDays: [...WEEKDAY_ORDER] as Weekday[],
+        needsDaySelection: false,
+      };
+    }
+
+    if (dateCategory === 'month') {
+      const monthEnd = new Date(today);
+      monthEnd.setMonth(today.getMonth() + 1);
+      const monthEndStr = formatLocalDate(monthEnd);
+      return {
+        startDate: todayStr,
+        endDate: monthEndStr,
+        previewLabel: `1 Month (${formatDisplayDate(todayStr)} – ${formatDisplayDate(monthEndStr)})`,
+        autoDays: [] as Weekday[],
+        needsDaySelection: true,
+      };
+    }
+
+    const yearEnd = new Date(today);
+    yearEnd.setFullYear(today.getFullYear() + 1);
+    const yearEndStr = formatLocalDate(yearEnd);
+    return {
+      startDate: todayStr,
+      endDate: yearEndStr,
+      previewLabel: `1 Year (${formatDisplayDate(todayStr)} – ${formatDisplayDate(yearEndStr)})`,
+      autoDays: [] as Weekday[],
+      needsDaySelection: true,
+    };
+  }, [dateCategory]);
 
   // Handle Android hardware back press on Create Task screen
   useEffect(() => {
@@ -108,7 +189,11 @@ export const CreateTaskScreen: React.FC<CreateTaskScreenProps> = ({
       setToastMessage('Task title must be 50 characters or less.');
       return;
     }
-    if (selectedDays.length === 0) {
+    const effectiveDays = dateRangeInfo.needsDaySelection
+      ? selectedDays
+      : dateRangeInfo.autoDays;
+
+    if (effectiveDays.length === 0) {
       setToastMessage('Please select at least one day for this task.');
       return;
     }
@@ -119,7 +204,11 @@ export const CreateTaskScreen: React.FC<CreateTaskScreenProps> = ({
 
     try {
       setLoading(true);
-      await createTask(userId, trimmedTitle, selectedDays, selectedCategory);
+      await createTask(userId, trimmedTitle, effectiveDays, selectedCategory, {
+        dateCategory,
+        startDate: dateRangeInfo.startDate,
+        endDate: dateRangeInfo.endDate,
+      });
       setLoading(false);
       onSuccess();
     } catch (err: any) {
@@ -192,7 +281,7 @@ export const CreateTaskScreen: React.FC<CreateTaskScreenProps> = ({
             </View>
           </View>
 
-          {/* Section 2: Date / Days Selection */}
+          {/* Section 2: Date / Category & Days Selection */}
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeader}>
               <View style={styles.sectionIconSquircle}>
@@ -200,46 +289,84 @@ export const CreateTaskScreen: React.FC<CreateTaskScreenProps> = ({
               </View>
               <View style={styles.sectionHeaderTextCol}>
                 <Text style={styles.sectionTitle}>Date</Text>
-                <Text style={styles.sectionSubtitle}>Select the days for this task</Text>
+                <Text style={styles.sectionSubtitle}>
+                  Select a date category and choose date
+                </Text>
               </View>
             </View>
 
-            <View style={styles.weekdaysRow}>
-              {WEEKDAY_ORDER.map((day) => {
-                const isSelected = selectedDays.includes(day);
+            <View style={styles.dateCategoryRow}>
+              {DATE_CATEGORIES.map((cat) => {
+                const isActive = dateCategory === cat.key;
                 return (
                   <TouchableOpacity
-                    key={day}
+                    key={cat.key}
                     style={[
-                      styles.weekdayCard,
-                      isSelected ? styles.weekdayCardSelected : styles.weekdayCardUnselected,
+                      styles.dateCategoryPill,
+                      isActive && styles.dateCategoryPillActive,
                     ]}
-                    onPress={() => toggleDay(day)}
-                    activeOpacity={0.7}
+                    onPress={() => setDateCategory(cat.key)}
+                    activeOpacity={0.75}
                   >
                     <Text
                       style={[
-                        styles.weekdayText,
-                        isSelected ? styles.weekdayTextSelected : styles.weekdayTextUnselected,
+                        styles.dateCategoryPillText,
+                        isActive && styles.dateCategoryPillTextActive,
                       ]}
                     >
-                      {WEEKDAY_LABELS[day]}
+                      {cat.label}
                     </Text>
-
-                    <View
-                      style={[
-                        styles.weekdayCheckbox,
-                        isSelected ? styles.weekdayCheckboxSelected : styles.weekdayCheckboxUnselected,
-                      ]}
-                    >
-                      {isSelected && (
-                        <Ionicons name="checkmark" size={13} color="#ffffff" />
-                      )}
-                    </View>
                   </TouchableOpacity>
                 );
               })}
             </View>
+
+            <View style={styles.datePreviewBox}>
+              <Ionicons name="calendar-outline" size={20} color="#007aff" />
+              <Text style={styles.datePreviewText}>{dateRangeInfo.previewLabel}</Text>
+            </View>
+
+            {dateRangeInfo.needsDaySelection && (
+              <View style={styles.daysSubSection}>
+                <Text style={styles.daysSubLabel}>Select the days for this task</Text>
+                <View style={styles.weekdaysRow}>
+                  {WEEKDAY_ORDER.map((day) => {
+                    const isSelected = selectedDays.includes(day);
+                    return (
+                      <TouchableOpacity
+                        key={day}
+                        style={[
+                          styles.weekdayCard,
+                          isSelected ? styles.weekdayCardSelected : styles.weekdayCardUnselected,
+                        ]}
+                        onPress={() => toggleDay(day)}
+                        activeOpacity={0.7}
+                      >
+                        <Text
+                          style={[
+                            styles.weekdayText,
+                            isSelected ? styles.weekdayTextSelected : styles.weekdayTextUnselected,
+                          ]}
+                        >
+                          {WEEKDAY_LABELS[day]}
+                        </Text>
+
+                        <View
+                          style={[
+                            styles.weekdayCheckbox,
+                            isSelected ? styles.weekdayCheckboxSelected : styles.weekdayCheckboxUnselected,
+                          ]}
+                        >
+                          {isSelected && (
+                            <Ionicons name="checkmark" size={13} color="#ffffff" />
+                          )}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
           </View>
 
           {/* Section 3: Category */}

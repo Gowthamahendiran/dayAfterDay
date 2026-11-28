@@ -21,7 +21,7 @@ import { ExitConfirmationModal } from '../components/ExitConfirmationModal';
 import { styles } from '../styles/login.styles';
 
 interface LoginScreenProps {
-  onNavigate: (screen: 'login' | 'signup' | 'dashboard') => void;
+  onNavigate: (screen: 'login' | 'signup' | 'tasks') => void;
   onLoginSuccess?: (user: UserRecord) => void;
 }
 
@@ -99,7 +99,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       if (onLoginSuccess) {
         onLoginSuccess(user);
       } else {
-        onNavigate('dashboard');
+        onNavigate('tasks');
       }
     } catch (err: any) {
       setLoading(false);

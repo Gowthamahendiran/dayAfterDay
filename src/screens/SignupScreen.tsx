@@ -19,7 +19,7 @@ import { Toast } from '../components/Toast';
 import { styles } from '../styles/signup.styles';
 
 interface SignupScreenProps {
-  onNavigate: (screen: 'login' | 'signup' | 'dashboard') => void;
+  onNavigate: (screen: 'login' | 'signup' | 'tasks') => void;
   onSignupSuccess?: (user: UserRecord) => void;
 }
 
@@ -97,7 +97,7 @@ export const SignupScreen: React.FC<SignupScreenProps> = ({
       if (onSignupSuccess) {
         onSignupSuccess(user);
       } else {
-        onNavigate('dashboard');
+        onNavigate('tasks');
       }
     } catch (err: any) {
       setLoading(false);
