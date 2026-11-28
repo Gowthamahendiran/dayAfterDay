@@ -13,19 +13,14 @@ import {
   BackHandler,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { TaskWithCompletion, Weekday, DayDateItem } from '../types/task';
+import { Weekday, DayDateItem } from '../types/task';
 import {
   formatLocalDate,
   getWeekDays,
   getWeekdayFromDate,
   formatDisplayDate,
 } from '../utils/dateUtils';
-import {
-  getTasksWithCompletions,
-  setTaskCompletion,
-  deactivateTask,
-  getAllActiveTasks,
-} from '../services/taskService';
+import { useTasks } from '../context/TaskContext';
 import { UserRecord } from '../services/authService';
 import { WeekDateSelector } from '../components/WeekDateSelector';
 import { TaskCard } from '../components/TaskCard';
@@ -34,7 +29,7 @@ import { ProfileModal } from '../components/ProfileModal';
 import { ExitConfirmationModal } from '../components/ExitConfirmationModal';
 import { Toast } from '../components/Toast';
 import { SettingsScreen } from './SettingsScreen';
-import { DashboardScreen } from './DashboardScreen';
+import { WeightTrackerScreen } from './WeightTrackerScreen';
 import { styles } from '../styles/todayTasks.styles';
 
 interface TodayTasksScreenProps {
@@ -43,11 +38,6 @@ interface TodayTasksScreenProps {
   onLogout: () => void;
   initialTab?: BottomTab;
   onTabChange?: (tab: BottomTab) => void;
-}
-
-interface LoadErrorState {
-  type: 'permission' | 'network' | 'auth' | 'general';
-  message: string;
 }
 
 export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
@@ -65,15 +55,20 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
     formatLocalDate(new Date())
   );
   const [weekOffset, setWeekOffset] = useState<number>(0);
-  const [tasks, setTasks] = useState<TaskWithCompletion[]>([]);
-  const [hasAnyTasks, setHasAnyTasks] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [loadError, setLoadError] = useState<LoadErrorState | null>(null);
   const [activeTab, setActiveTab] = useState<BottomTab>(initialTab);
   const [isProfileModalVisible, setIsProfileModalVisible] = useState<boolean>(false);
   const [isExitModalVisible, setIsExitModalVisible] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string>('');
+
+  const {
+    loading,
+    error: loadError,
+    getTasksForDate,
+    toggleTaskCompletion,
+    deleteTask,
+    refreshTasks,
+  } = useTasks();
 
   // Synchronize activeTab if initialTab changes (e.g. returning to tasks from CreateTask)
   useEffect(() => {
@@ -107,20 +102,14 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
         return true;
       }
 
-      // 3. If on Tasks tab -> navigate to Dashboard
+      // 3. If on Weight or Settings tab -> navigate to Tasks
+      if (activeTab === 'Weight' || activeTab === 'Settings') {
+        handleTabPress('Tasks');
+        return true;
+      }
+
+      // 4. If on Tasks tab -> display exit confirmation dialog
       if (activeTab === 'Tasks') {
-        handleTabPress('Dashboard');
-        return true;
-      }
-
-      // 4. If on Settings tab -> navigate to Dashboard
-      if (activeTab === 'Settings') {
-        handleTabPress('Dashboard');
-        return true;
-      }
-
-      // 5. If on Dashboard -> display exit confirmation dialog
-      if (activeTab === 'Dashboard') {
         setIsExitModalVisible(true);
         return true;
       }
@@ -174,78 +163,16 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
     });
   }, []);
 
-  // Load tasks for the selected date and weekday
-  const loadTasks = useCallback(
-    async (showLoadingSpinner = true) => {
-      if (!user?.userId) {
-        console.warn('[TodayTasksScreen] Cannot load tasks: user ID missing');
-        return;
-      }
-
-      if (showLoadingSpinner) {
-        setLoading(true);
-      }
-      setLoadError(null);
-
-      console.log(`[TodayTasksScreen] Fetching tasks: UID=${user.userId}, date=${selectedDate}, weekday=${selectedWeekday}`);
-
-      try {
-        const [allUserTasks, loadedTasks] = await Promise.all([
-          getAllActiveTasks(user.userId),
-          getTasksWithCompletions(
-            user.userId,
-            selectedWeekday,
-            selectedDate
-          ),
-        ]);
-
-        console.log(`[TodayTasksScreen] Successfully loaded ${loadedTasks.length} tasks for ${selectedDate}. Total user active: ${allUserTasks.length}`);
-
-        setHasAnyTasks(allUserTasks.length > 0);
-        setTasks(loadedTasks);
-        setLoadError(null);
-      } catch (err: any) {
-        console.error('[TodayTasksScreen] Failed to load tasks:', err);
-
-        const errMsg: string = err?.message || String(err);
-        const errCode: string = err?.code || '';
-
-        let errType: LoadErrorState['type'] = 'general';
-        let displayMsg = 'Failed to load tasks. Please try again.';
-
-        if (errCode === 'permission-denied' || errMsg.toLowerCase().includes('permission')) {
-          errType = 'permission';
-          displayMsg = 'Missing or insufficient permissions. Please verify your authentication session.';
-        } else if (errCode === 'unavailable' || errMsg.toLowerCase().includes('network') || errMsg.toLowerCase().includes('offline')) {
-          errType = 'network';
-          displayMsg = 'Network connectivity issue. Please check your internet connection.';
-        } else if (errMsg.toLowerCase().includes('auth') || errMsg.toLowerCase().includes('authenticated')) {
-          errType = 'auth';
-          displayMsg = 'Authentication session expired. Please sign in again.';
-        }
-
-        setLoadError({ type: errType, message: displayMsg });
-        setToastMessage(displayMsg);
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [user?.userId, selectedWeekday, selectedDate]
+  const tasks = useMemo(
+    () => getTasksForDate(selectedWeekday, selectedDate),
+    [getTasksForDate, selectedWeekday, selectedDate]
   );
 
-  // Initial load and whenever selected date/weekday changes
-  useEffect(() => {
-    loadTasks(true);
-  }, [loadTasks]);
-
-  // Mobile AppState & Lifecycle handling: refresh on foreground and detect date roll-overs
+  // Mobile AppState & Lifecycle handling: detect date roll-overs
   useEffect(() => {
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
-      console.log(`[TodayTasksScreen] Mobile AppState changed to: ${nextAppState}`);
       if (nextAppState === 'active') {
         checkDateRollOver();
-        loadTasks(false);
       }
     };
 
@@ -260,15 +187,19 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
       sub.remove();
       clearInterval(interval);
     };
-  }, [checkDateRollOver, loadTasks]);
+  }, [checkDateRollOver]);
 
-  const handleRefresh = useCallback(() => {
+  const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     checkDateRollOver();
-    loadTasks(false);
-  }, [checkDateRollOver, loadTasks]);
+    try {
+      await refreshTasks();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [checkDateRollOver, refreshTasks]);
 
-  // Toggle completion with optimistic UI update - ONLY allowed on today!
+  // Toggle completion with optimistic background update via TaskProvider - ONLY allowed on today!
   const handleToggleCompletion = async (
     taskId: string,
     currentCompleted: boolean
@@ -285,24 +216,10 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
       return;
     }
 
-    const newCompleted = !currentCompleted;
-
-    // 1. Optimistic UI update
-    setTasks((prev) =>
-      prev.map((t) => (t.id === taskId ? { ...t, completed: newCompleted } : t))
-    );
-
-    // 2. Persist to Firestore
     try {
-      await setTaskCompletion(user.userId, taskId, selectedDate, newCompleted);
+      await toggleTaskCompletion(taskId, selectedDate, !currentCompleted);
     } catch (err: any) {
       console.error('[TodayTasksScreen] Error toggling task completion:', err);
-      // Revert optimistic update on failure
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === taskId ? { ...t, completed: currentCompleted } : t
-        )
-      );
       setToastMessage('Failed to update completion status. Reverted.');
     }
   };
@@ -328,16 +245,11 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
-            // Optimistically remove from list
-            setTasks((prev) => prev.filter((t) => t.id !== taskId));
             try {
-              await deactivateTask(user.userId, taskId);
-              const remaining = await getAllActiveTasks(user.userId);
-              setHasAnyTasks(remaining.length > 0);
+              await deleteTask(taskId);
             } catch (err: any) {
               console.error('[TodayTasksScreen] Error deactivating task:', err);
               setToastMessage('Failed to delete task. Please try again.');
-              loadTasks(false);
             }
           },
         },
@@ -387,15 +299,6 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
         onConfirmExit={() => BackHandler.exitApp()}
       />
 
-      {/* Dashboard Screen */}
-      {activeTab === 'Dashboard' && (
-        <DashboardScreen
-          user={user}
-          onNavigateTab={(tab) => handleTabPress(tab)}
-          onNavigateCreateTask={() => onNavigate('create-task')}
-        />
-      )}
-
       {/* Tasks Screen */}
       {activeTab === 'Tasks' && (
         <View style={{ flex: 1 }}>
@@ -412,7 +315,6 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
               selectedDate={selectedDate}
               onSelectDate={(newDate) => {
                 setSelectedDate(newDate);
-                setLoadError(null);
               }}
               weekOffset={weekOffset}
               onPrevWeek={handlePrevWeek}
@@ -485,7 +387,7 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
                   <Text style={styles.errorMessage}>{loadError.message}</Text>
                   <TouchableOpacity
                     style={styles.retryButton}
-                    onPress={() => loadTasks(true)}
+                    onPress={handleRefresh}
                     activeOpacity={0.85}
                   >
                     <Ionicons name="reload" size={16} color="#ffffff" style={{ marginRight: 6 }} />
@@ -594,6 +496,9 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
         </View>
       )}
 
+      {/* Weight Tracker Screen */}
+      {activeTab === 'Weight' && <WeightTrackerScreen user={user} />}
+
       {/* Settings Screen */}
       {activeTab === 'Settings' && (
         <SettingsScreen
@@ -603,7 +508,7 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
         />
       )}
 
-      {/* Bottom Navigation (Dashboard, Tasks, Settings) */}
+      {/* Bottom Navigation (Task, Weight, Settings) */}
       <BottomNavigation
         activeTab={activeTab}
         onTabPress={(tab) => handleTabPress(tab)}

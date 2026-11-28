@@ -10,7 +10,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db, auth } from '../config/firebase';
-import { Task, TaskCategory, Weekday, TaskWithCompletion } from '../types/task';
+import { Task, TaskCategory, Weekday, TaskWithCompletion, DateCategory } from '../types/task';
 import { formatLocalDate } from '../utils/dateUtils';
 
 const TASKS_COLLECTION = 'tasks';
@@ -36,14 +36,21 @@ function assertAuthenticatedUser(userId: string): string {
   return currentAuth.uid;
 }
 
+export interface CreateTaskDateOptions {
+  dateCategory?: DateCategory;
+  startDate?: string;
+  endDate?: string;
+}
+
 /**
- * Creates a new recurring task in Firestore
+ * Creates a new task in Firestore with optional date category and start/end date range
  */
 export async function createTask(
   userId: string,
   title: string,
   daysOfWeek: Weekday[],
-  category: TaskCategory
+  category: TaskCategory,
+  dateOptions?: CreateTaskDateOptions
 ): Promise<Task> {
   const authUid = assertAuthenticatedUser(userId);
 
@@ -57,24 +64,36 @@ export async function createTask(
   const tasksRef = collection(db, TASKS_COLLECTION);
   const newDocRef = doc(tasksRef);
 
-  const taskData = {
+  const taskData: Record<string, any> = {
     userId: authUid,
     title: trimmedTitle,
     daysOfWeek,
     category,
+    dateCategory: dateOptions?.dateCategory || 'week',
     isActive: true,
-    startDate: todayStr, // Task takes effect starting from creation date
+    startDate: dateOptions?.startDate || todayStr,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
-  console.log(`[taskService] Creating new task for UID ${authUid}: "${trimmedTitle}" with days: [${daysOfWeek.join(', ')}]`);
+  if (dateOptions?.endDate) {
+    taskData.endDate = dateOptions.endDate;
+  }
+
+  console.log(`[taskService] Creating new task for UID ${authUid}: "${trimmedTitle}" (${taskData.dateCategory}, ${taskData.startDate} -> ${taskData.endDate || 'open'})`);
   await setDoc(newDocRef, taskData);
   console.log(`[taskService] Task created successfully with ID: ${newDocRef.id}`);
 
   return {
     id: newDocRef.id,
-    ...taskData,
+    userId: authUid,
+    title: trimmedTitle,
+    daysOfWeek,
+    category,
+    dateCategory: taskData.dateCategory,
+    isActive: true,
+    startDate: taskData.startDate,
+    endDate: taskData.endDate,
   };
 }
 
@@ -115,8 +134,11 @@ export async function getTasksForWeekday(
         taskStartDate = '2000-01-01';
       }
 
-      // If viewing a past date prior to task creation, do not show the task
+      // If viewing a date outside [startDate, endDate], do not show the task
       if (dateStr && taskStartDate && dateStr < taskStartDate) {
+        return;
+      }
+      if (dateStr && data.endDate && dateStr > data.endDate) {
         return;
       }
 
@@ -126,8 +148,10 @@ export async function getTasksForWeekday(
         title: data.title,
         daysOfWeek: data.daysOfWeek || [],
         category: data.category,
+        dateCategory: data.dateCategory,
         isActive: data.isActive ?? true,
         startDate: taskStartDate,
+        endDate: data.endDate,
         createdAt: data.createdAt,
         updatedAt: data.updatedAt,
       });
