@@ -8,6 +8,7 @@ import { CreateTaskScreen } from './src/screens/CreateTaskScreen';
 import { BottomTab } from './src/components/BottomNavigation';
 import { TaskProvider } from './src/context/TaskContext';
 import { WeightProvider } from './src/context/WeightContext';
+import { NoteProvider } from './src/context/NoteContext';
 import {
   waitForAuthReady,
   fetchUserProfile,
@@ -161,7 +162,8 @@ export default function App() {
   return (
     <TaskProvider user={currentUser}>
       <WeightProvider user={currentUser}>
-        <View style={styles.container}>
+        <NoteProvider user={currentUser}>
+          <View style={styles.container}>
           <StatusBar style="auto" />
           {currentScreen === 'login' && (
             <LoginScreen
@@ -197,7 +199,8 @@ export default function App() {
               }}
             />
           )}
-        </View>
+          </View>
+        </NoteProvider>
       </WeightProvider>
     </TaskProvider>
   );
