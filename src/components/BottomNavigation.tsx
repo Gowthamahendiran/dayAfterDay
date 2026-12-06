@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-export type BottomTab = 'Tasks' | 'Weight' | 'Settings';
+export type BottomTab = 'Tasks' | 'Weight' | 'Notes' | 'Settings';
 
 interface BottomNavigationProps {
   activeTab: BottomTab;
@@ -16,6 +16,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
   const tabs: { key: BottomTab; label: string; icon: keyof typeof Ionicons.glyphMap; activeIcon: keyof typeof Ionicons.glyphMap }[] = [
     { key: 'Tasks', label: 'Task', icon: 'list-outline', activeIcon: 'list' },
     { key: 'Weight', label: 'Weight', icon: 'scale-outline', activeIcon: 'scale' },
+    { key: 'Notes', label: 'Notes', icon: 'document-text-outline', activeIcon: 'document-text' },
     { key: 'Settings', label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
   ];
 

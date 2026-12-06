@@ -30,6 +30,7 @@ import { ExitConfirmationModal } from '../components/ExitConfirmationModal';
 import { Toast } from '../components/Toast';
 import { SettingsScreen } from './SettingsScreen';
 import { WeightTrackerScreen } from './WeightTrackerScreen';
+import { NotesScreen } from './NotesScreen';
 import { styles } from '../styles/todayTasks.styles';
 
 interface TodayTasksScreenProps {
@@ -102,8 +103,8 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
         return true;
       }
 
-      // 3. If on Weight or Settings tab -> navigate to Tasks
-      if (activeTab === 'Weight' || activeTab === 'Settings') {
+      // 3. If on Weight, Notes, or Settings tab -> navigate to Tasks
+      if (activeTab === 'Weight' || activeTab === 'Notes' || activeTab === 'Settings') {
         handleTabPress('Tasks');
         return true;
       }
@@ -498,6 +499,9 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
 
       {/* Weight Tracker Screen */}
       {activeTab === 'Weight' && <WeightTrackerScreen user={user} />}
+
+      {/* Notes Screen */}
+      {activeTab === 'Notes' && <NotesScreen user={user} />}
 
       {/* Settings Screen */}
       {activeTab === 'Settings' && (
