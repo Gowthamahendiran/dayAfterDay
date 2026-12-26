@@ -16,5 +16,9 @@ export interface WeightHistoryItem extends WeightRecord {
   trend: WeightTrend;
 }
 
-export type WeightViewMode = 'list' | 'grid';
+export type WeightViewMode = 'list' | 'graph';
+
+export type WeightHistoryFilter = 'week' | 'month' | 'year';
+
+export type WeightSortOption = 'newest' | 'oldest' | 'weight-desc' | 'weight-asc';
 

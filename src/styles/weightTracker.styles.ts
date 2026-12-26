@@ -150,21 +150,36 @@ export const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 14,
   },
-  filterIconsRow: {
+  // Time Filter Pills (This Week / This Month / This Year)
+  filterPillsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+    marginBottom: 14,
   },
-  filterIconBtn: {
-    width: 36,
-    height: 36,
+  filterPill: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     borderRadius: 10,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'transparent',
   },
-  filterIconBtnActive: {
-    backgroundColor: '#eff6ff',
+  filterPillActive: {
+    backgroundColor: '#ebf3ff',
+    borderColor: '#93c5fd',
+  },
+  filterPillText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  filterPillTextActive: {
+    color: '#007aff',
+    fontWeight: '700',
   },
 
   // Sub-toolbar for List View / Grid View
@@ -212,6 +227,50 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
+  // Sort bar
+  sortBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 14,
+  },
+  sortLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  sortLabelText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  sortPillsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sortPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  sortPillActive: {
+    backgroundColor: '#ebf3ff',
+    borderColor: '#93c5fd',
+  },
+  sortPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  sortPillTextActive: {
+    color: '#007aff',
+    fontWeight: '700',
+  },
+
   // List View
   listContainer: {
     gap: 10,
@@ -248,37 +307,6 @@ export const styles = StyleSheet.create({
     color: '#64748b',
   },
 
-  // Grid View
-  gridContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginHorizontal: -5,
-  },
-  gridItemWrapper: {
-    paddingHorizontal: 5,
-    marginBottom: 10,
-  },
-  gridCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    padding: 14,
-    minHeight: 124,
-    justifyContent: 'space-between',
-  },
-  gridDateText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#64748b',
-    marginBottom: 6,
-  },
-  gridWeightText: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#0f172a',
-    marginBottom: 10,
-  },
 
   // Change Indicator Badge
   changeBadgeGreen: {

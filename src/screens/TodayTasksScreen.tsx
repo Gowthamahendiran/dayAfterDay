@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -58,6 +58,8 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<BottomTab>(initialTab);
+  const [tabHistory, setTabHistory] = useState<BottomTab[]>([]);
+  const activeTabBackHandlerRef = useRef<(() => boolean) | null>(null);
   const [isProfileModalVisible, setIsProfileModalVisible] = useState<boolean>(false);
   const [isExitModalVisible, setIsExitModalVisible] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string>('');
@@ -78,14 +80,24 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
     }
   }, [initialTab]);
 
+  const registerTabBackHandler = useCallback(
+    (handler: (() => boolean) | null) => {
+      activeTabBackHandlerRef.current = handler;
+    },
+    []
+  );
+
   const handleTabPress = useCallback(
     (tab: BottomTab) => {
+      if (tab === activeTab) return;
+      activeTabBackHandlerRef.current = null;
+      setTabHistory((prev) => [...prev, activeTab]);
       setActiveTab(tab);
       if (onTabChange) {
         onTabChange(tab);
       }
     },
-    [onTabChange]
+    [activeTab, onTabChange]
   );
 
   // Handle Android hardware back button and system back gesture
@@ -103,19 +115,26 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
         return true;
       }
 
-      // 3. If on Weight, Notes, or Settings tab -> navigate to Tasks
-      if (activeTab === 'Weight' || activeTab === 'Notes' || activeTab === 'Settings') {
-        handleTabPress('Tasks');
+      // 3. Let the active tab handle nested screens, forms, or modals first
+      if (activeTabBackHandlerRef.current && activeTabBackHandlerRef.current()) {
         return true;
       }
 
-      // 4. If on Tasks tab -> display exit confirmation dialog
-      if (activeTab === 'Tasks') {
-        setIsExitModalVisible(true);
+      // 4. Navigate back to the actual previous tab in navigation history
+      if (tabHistory.length > 0) {
+        const previousTab = tabHistory[tabHistory.length - 1];
+        setTabHistory((prev) => prev.slice(0, -1));
+        activeTabBackHandlerRef.current = null;
+        setActiveTab(previousTab);
+        if (onTabChange) {
+          onTabChange(previousTab);
+        }
         return true;
       }
 
-      return false;
+      // 5. No previous screen in history -> display exit confirmation dialog
+      setIsExitModalVisible(true);
+      return true;
     };
 
     const backSubscription = BackHandler.addEventListener(
@@ -126,7 +145,7 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
     return () => {
       backSubscription.remove();
     };
-  }, [activeTab, isProfileModalVisible, isExitModalVisible, handleTabPress]);
+  }, [tabHistory, isProfileModalVisible, isExitModalVisible, onTabChange]);
 
   // 7 days of the selected week (Sunday through Saturday)
   const weekDays: DayDateItem[] = useMemo(
@@ -501,7 +520,9 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
       {activeTab === 'Weight' && <WeightTrackerScreen user={user} />}
 
       {/* Notes Screen */}
-      {activeTab === 'Notes' && <NotesScreen user={user} />}
+      {activeTab === 'Notes' && (
+        <NotesScreen user={user} onRegisterBackHandler={registerTabBackHandler} />
+      )}
 
       {/* Settings Screen */}
       {activeTab === 'Settings' && (
@@ -512,7 +533,7 @@ export const TodayTasksScreen: React.FC<TodayTasksScreenProps> = ({
         />
       )}
 
-      {/* Bottom Navigation (Task, Weight, Settings) */}
+      {/* Bottom Navigation (Weight, Notes, Task, Settings) */}
       <BottomNavigation
         activeTab={activeTab}
         onTabPress={(tab) => handleTabPress(tab)}

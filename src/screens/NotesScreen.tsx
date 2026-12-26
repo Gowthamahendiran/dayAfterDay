@@ -19,6 +19,7 @@ import { styles } from '../styles/notes.styles';
 
 interface NotesScreenProps {
   user: UserRecord | null;
+  onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
 type ConfirmState =
@@ -31,7 +32,9 @@ type FolderModalState =
   | { mode: 'rename'; folder: NoteFolderWithStats }
   | null;
 
-export const NotesScreen: React.FC<NotesScreenProps> = () => {
+export const NotesScreen: React.FC<NotesScreenProps> = ({
+  onRegisterBackHandler,
+}) => {
   const { width } = useWindowDimensions();
   const isWideScreen = width >= 680;
 
@@ -63,6 +66,7 @@ export const NotesScreen: React.FC<NotesScreenProps> = () => {
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState<string>('');
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string>('');
   const [toastType, setToastType] = useState<'error' | 'success' | 'info'>('info');
@@ -76,8 +80,60 @@ export const NotesScreen: React.FC<NotesScreenProps> = () => {
   useEffect(() => {
     if (selectedFolderId && !loading && !selectedFolder) {
       setSelectedFolderId(null);
+      setSelectedItemId(null);
     }
   }, [selectedFolderId, selectedFolder, loading]);
+
+  // Register hardware back button handler for nested Notes navigation and modals
+  useEffect(() => {
+    if (!onRegisterBackHandler) return;
+
+    const handleBack = () => {
+      if (confirmState) {
+        if (!confirmLoading) setConfirmState(null);
+        return true;
+      }
+      if (folderModal) {
+        if (!folderModalLoading) setFolderModal(null);
+        return true;
+      }
+      if (editingItemId) {
+        if (!savingEdit) {
+          setEditingItemId(null);
+          setEditingText('');
+        }
+        return true;
+      }
+      if (selectedItemId) {
+        setSelectedItemId(null);
+        return true;
+      }
+      if (selectedFolderId) {
+        setSelectedFolderId(null);
+        setEditingItemId(null);
+        setEditingText('');
+        setSelectedItemId(null);
+        setNewItemText('');
+        return true;
+      }
+      return false;
+    };
+
+    onRegisterBackHandler(handleBack);
+    return () => {
+      onRegisterBackHandler(null);
+    };
+  }, [
+    onRegisterBackHandler,
+    confirmState,
+    confirmLoading,
+    folderModal,
+    folderModalLoading,
+    editingItemId,
+    savingEdit,
+    selectedItemId,
+    selectedFolderId,
+  ]);
 
   const folderItems = useMemo(() => {
     if (!selectedFolder) return [];
@@ -161,6 +217,7 @@ export const NotesScreen: React.FC<NotesScreenProps> = () => {
 
   const handleStartEdit = (item: NoteChecklistItem) => {
     if (item.completed) return;
+    setSelectedItemId(null);
     setEditingItemId(item.id);
     setEditingText(item.text);
   };
@@ -190,6 +247,7 @@ export const NotesScreen: React.FC<NotesScreenProps> = () => {
 
   const handleDeletePendingItem = async (item: NoteChecklistItem) => {
     if (item.completed) return;
+    setSelectedItemId(null);
     try {
       await removeItem(item.id);
     } catch (err: any) {
@@ -227,13 +285,25 @@ export const NotesScreen: React.FC<NotesScreenProps> = () => {
 
   const renderChecklistItem = (item: NoteChecklistItem) => {
     const isEditing = !item.completed && editingItemId === item.id;
+    const isSelected = !item.completed && !isEditing && selectedItemId === item.id;
     const createdLabel = formatItemTimestamp(item.createdAt);
     const completedLabel = item.completed ? formatItemTimestamp(item.completedAt) : '';
 
     return (
-      <View
+      <TouchableOpacity
         key={item.id}
-        style={[styles.itemCard, item.completed && styles.itemCardCompleted]}
+        style={[
+          styles.itemCard,
+          item.completed && styles.itemCardCompleted,
+          isSelected && styles.itemCardSelected,
+        ]}
+        activeOpacity={item.completed || isEditing ? 1 : 0.85}
+        disabled={item.completed || isEditing}
+        onPress={() =>
+          setSelectedItemId((prev) => (prev === item.id ? null : item.id))
+        }
+        accessibilityRole="button"
+        accessibilityState={{ selected: isSelected }}
       >
         <View style={styles.itemTopRow}>
           {/* Checkbox: interactive only while pending; permanently disabled once completed */}
@@ -323,11 +393,14 @@ export const NotesScreen: React.FC<NotesScreenProps> = () => {
                   <Ionicons name="lock-closed" size={12} color="#3b5178" />
                   <Text style={styles.completedBadgeText}>Done</Text>
                 </View>
-              ) : (
+              ) : isSelected ? (
                 <View style={styles.itemActionsRow}>
                   <TouchableOpacity
                     style={styles.itemActionBtn}
-                    onPress={() => handleStartEdit(item)}
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      handleStartEdit(item);
+                    }}
                     activeOpacity={0.75}
                     accessibilityLabel={`Edit ${item.text}`}
                   >
@@ -335,14 +408,17 @@ export const NotesScreen: React.FC<NotesScreenProps> = () => {
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={[styles.itemActionBtn, styles.itemActionBtnDanger]}
-                    onPress={() => handleDeletePendingItem(item)}
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      handleDeletePendingItem(item);
+                    }}
                     activeOpacity={0.75}
                     accessibilityLabel={`Delete ${item.text}`}
                   >
                     <Ionicons name="trash-outline" size={15} color="#dc2626" />
                   </TouchableOpacity>
                 </View>
-              )}
+              ) : null}
             </>
           )}
         </View>
@@ -368,7 +444,7 @@ export const NotesScreen: React.FC<NotesScreenProps> = () => {
             ) : null}
           </View>
         ) : null}
-      </View>
+      </TouchableOpacity>
     );
   };
 
@@ -589,31 +665,6 @@ export const NotesScreen: React.FC<NotesScreenProps> = () => {
                       <Text style={styles.folderName} numberOfLines={1}>
                         {folder.name}
                       </Text>
-                    </View>
-
-                    <View style={styles.folderCardActions}>
-                      <TouchableOpacity
-                        style={styles.smallIconBtn}
-                        onPress={(e) => {
-                          e.stopPropagation?.();
-                          setFolderModal({ mode: 'rename', folder });
-                        }}
-                        activeOpacity={0.75}
-                        accessibilityLabel={`Rename ${folder.name}`}
-                      >
-                        <Ionicons name="pencil-outline" size={15} color="#475569" />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.smallIconBtn, styles.smallIconBtnDanger]}
-                        onPress={(e) => {
-                          e.stopPropagation?.();
-                          setConfirmState({ type: 'delete-folder', folder });
-                        }}
-                        activeOpacity={0.75}
-                        accessibilityLabel={`Delete ${folder.name}`}
-                      >
-                        <Ionicons name="trash-outline" size={15} color="#ef4444" />
-                      </TouchableOpacity>
                     </View>
                   </View>
 

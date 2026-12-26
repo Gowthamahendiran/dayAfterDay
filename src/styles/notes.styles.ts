@@ -313,9 +313,13 @@ export const styles = StyleSheet.create({
     backgroundColor: '#fafbfc',
     borderColor: '#e8edf5',
   },
+  itemCardSelected: {
+    borderColor: '#93c5fd',
+    backgroundColor: '#fcfdff',
+  },
   itemTopRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
   },
   checkboxTouch: {
     marginRight: 12,

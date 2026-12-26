@@ -9,18 +9,21 @@ import {
   RefreshControl,
   AppState,
   AppStateStatus,
-  useWindowDimensions,
 } from 'react-native';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
-import Svg, { Rect, Path, Circle, Line, Text as SvgText } from 'react-native-svg';
+import Svg, { Rect, Path, Circle, Line } from 'react-native-svg';
 import { UserRecord } from '../services/authService';
 import { useWeights } from '../context/WeightContext';
-import { WeightHistoryItem, WeightViewMode } from '../types/weight';
+import {
+  WeightHistoryItem,
+  WeightViewMode,
+  WeightHistoryFilter,
+  WeightSortOption,
+} from '../types/weight';
 import { formatLocalDate, formatDisplayDateWithDay } from '../utils/dateUtils';
+import { WeightChart } from '../components/WeightChart';
 import { Toast } from '../components/Toast';
 import { styles } from '../styles/weightTracker.styles';
-
-type HistoryRange = '7d' | '30d' | 'all';
 
 interface WeightTrackerScreenProps {
   user: UserRecord | null;
@@ -58,106 +61,15 @@ const ScaleIllustration: React.FC = () => (
   </Svg>
 );
 
-const CalendarFilterIcon: React.FC<{ variant: HistoryRange; active: boolean }> = ({
-  variant,
-  active,
-}) => {
-  const strokeColor = active ? '#3b82f6' : '#60a5fa';
-
-  return (
-    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-      <Rect
-        x={3}
-        y={5}
-        width={18}
-        height={16}
-        rx={3}
-        stroke={strokeColor}
-        strokeWidth={1.6}
-      />
-      <Line x1={3} y1={9.5} x2={21} y2={9.5} stroke={strokeColor} strokeWidth={1.5} />
-      <Line
-        x1={8}
-        y1={3}
-        x2={8}
-        y2={6.5}
-        stroke={strokeColor}
-        strokeWidth={1.6}
-        strokeLinecap="round"
-      />
-      <Line
-        x1={16}
-        y1={3}
-        x2={16}
-        y2={6.5}
-        stroke={strokeColor}
-        strokeWidth={1.6}
-        strokeLinecap="round"
-      />
-      {variant === '7d' && (
-        <SvgText
-          x={12}
-          y={17.5}
-          textAnchor="middle"
-          fill={strokeColor}
-          fontSize={8.5}
-          fontWeight="700"
-        >
-          7
-        </SvgText>
-      )}
-      {variant === '30d' && (
-        <SvgText
-          x={12}
-          y={17.5}
-          textAnchor="middle"
-          fill={strokeColor}
-          fontSize={7.8}
-          fontWeight="700"
-        >
-          30
-        </SvgText>
-      )}
-      {variant === 'all' && (
-        <>
-          <Circle cx={8} cy={13.5} r={1} fill={strokeColor} />
-          <Line
-            x1={11}
-            y1={13.5}
-            x2={16.5}
-            y2={13.5}
-            stroke={strokeColor}
-            strokeWidth={1.5}
-            strokeLinecap="round"
-          />
-          <Circle cx={8} cy={17} r={1} fill={strokeColor} />
-          <Line
-            x1={11}
-            y1={17}
-            x2={16.5}
-            y2={17}
-            stroke={strokeColor}
-            strokeWidth={1.5}
-            strokeLinecap="round"
-          />
-        </>
-      )}
-    </Svg>
-  );
-};
-
 export const WeightTrackerScreen: React.FC<WeightTrackerScreenProps> = ({ user }) => {
-  const { width } = useWindowDimensions();
-  const gridColumns = width >= 768 ? 3 : 2;
-  const gridItemWidth = `${100 / gridColumns}%` as `${number}%`;
-
   const { history, loading, error: loadError, addWeight, refreshWeights } = useWeights();
 
   const [todayStr, setTodayStr] = useState<string>(() => formatLocalDate(new Date()));
   const [weightInput, setWeightInput] = useState<string>('');
   const [isInputFocused, setIsInputFocused] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<WeightViewMode>('list');
-  const [selectedRange, setSelectedRange] = useState<HistoryRange>('7d');
+  const [selectedFilter, setSelectedFilter] = useState<WeightHistoryFilter>('week');
+  const [sortBy, setSortBy] = useState<WeightSortOption>('newest');
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(
@@ -207,15 +119,51 @@ export const WeightTrackerScreen: React.FC<WeightTrackerScreenProps> = ({ user }
   );
 
   const filteredHistory = useMemo(() => {
-    if (selectedRange === 'all') return history;
+    const [year, month, day] = todayStr.split('-').map(Number);
+    const reference = new Date(year, month - 1, day, 12, 0, 0);
 
-    const daysBack = selectedRange === '7d' ? 6 : 29;
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - daysBack);
-    const cutoffStr = formatLocalDate(cutoff);
+    let startStr = '';
+    let endStr = '';
 
-    return history.filter((item) => item.date >= cutoffStr);
-  }, [history, selectedRange]);
+    if (selectedFilter === 'week') {
+      const sunday = new Date(reference);
+      sunday.setDate(reference.getDate() - reference.getDay());
+      const saturday = new Date(sunday);
+      saturday.setDate(sunday.getDate() + 6);
+      startStr = formatLocalDate(sunday);
+      endStr = formatLocalDate(saturday);
+    } else if (selectedFilter === 'month') {
+      const firstDay = new Date(year, month - 1, 1, 12, 0, 0);
+      const lastDay = new Date(year, month, 0, 12, 0, 0);
+      startStr = formatLocalDate(firstDay);
+      endStr = formatLocalDate(lastDay);
+    } else {
+      startStr = `${year}-01-01`;
+      endStr = `${year}-12-31`;
+    }
+
+    return history.filter((item) => item.date >= startStr && item.date <= endStr);
+  }, [history, selectedFilter, todayStr]);
+
+  const chartHistory = useMemo(
+    () => [...filteredHistory].sort((a, b) => a.date.localeCompare(b.date)),
+    [filteredHistory]
+  );
+
+  const sortedHistory = useMemo(() => {
+    const items = [...filteredHistory];
+    switch (sortBy) {
+      case 'oldest':
+        return items.sort((a, b) => a.date.localeCompare(b.date));
+      case 'weight-desc':
+        return items.sort((a, b) => b.weight - a.weight || b.date.localeCompare(a.date));
+      case 'weight-asc':
+        return items.sort((a, b) => a.weight - b.weight || b.date.localeCompare(a.date));
+      case 'newest':
+      default:
+        return items.sort((a, b) => b.date.localeCompare(a.date));
+    }
+  }, [filteredHistory, sortBy]);
 
   const hasUpdatedToday = todayRecord !== null;
   const isUpdateDisabled = hasUpdatedToday || submitting;
@@ -297,10 +245,17 @@ export const WeightTrackerScreen: React.FC<WeightTrackerScreenProps> = ({ user }
     );
   };
 
-  const rangeOptions: { key: HistoryRange; accessibilityLabel: string }[] = [
-    { key: '7d', accessibilityLabel: 'Last 7 Days' },
-    { key: '30d', accessibilityLabel: 'Last 30 Days' },
-    { key: 'all', accessibilityLabel: 'All Time' },
+  const sortOptions: { key: WeightSortOption; label: string }[] = [
+    { key: 'newest', label: 'Newest' },
+    { key: 'oldest', label: 'Oldest' },
+    { key: 'weight-desc', label: 'Weight ↓' },
+    { key: 'weight-asc', label: 'Weight ↑' },
+  ];
+
+  const filterOptions: { key: WeightHistoryFilter; label: string }[] = [
+    { key: 'week', label: 'This Week' },
+    { key: 'month', label: 'This Month' },
+    { key: 'year', label: 'This Year' },
   ];
 
   return (
@@ -417,83 +372,129 @@ export const WeightTrackerScreen: React.FC<WeightTrackerScreenProps> = ({ user }
               <MaterialIcons name="history" size={23} color="#60a5fa" />
               <Text style={styles.sectionTitle}>Weight History</Text>
             </View>
+          </View>
 
-            <View style={styles.filterIconsRow}>
-              {rangeOptions.map((option) => {
-                const isActive = selectedRange === option.key;
-                return (
-                  <TouchableOpacity
-                    key={option.key}
+          {/* Time Filter Pills: This Week / This Month / This Year */}
+          <View style={styles.filterPillsRow}>
+            {filterOptions.map((option) => {
+              const isActive = selectedFilter === option.key;
+              return (
+                <TouchableOpacity
+                  key={option.key}
+                  style={[styles.filterPill, isActive && styles.filterPillActive]}
+                  onPress={() => setSelectedFilter(option.key)}
+                  activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isActive }}
+                >
+                  <Text
                     style={[
-                      styles.filterIconBtn,
-                      isActive && styles.filterIconBtnActive,
+                      styles.filterPillText,
+                      isActive && styles.filterPillTextActive,
                     ]}
-                    onPress={() => setSelectedRange(option.key)}
-                    activeOpacity={0.75}
-                    accessibilityLabel={option.accessibilityLabel}
                   >
-                    <CalendarFilterIcon variant={option.key} active={isActive} />
-                  </TouchableOpacity>
-                );
-              })}
+                    {option.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* View Mode Bar: List View / Graph View */}
+          <View style={styles.viewModeBar}>
+            <Text style={styles.recordsCountText}>
+              {filteredHistory.length}{' '}
+              {filteredHistory.length === 1 ? 'record' : 'records'}
+            </Text>
+
+            <View style={styles.viewToggleContainer}>
+              <TouchableOpacity
+                style={[
+                  styles.viewToggleBtn,
+                  viewMode === 'list' && styles.viewToggleBtnActive,
+                ]}
+                onPress={() => setViewMode('list')}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityState={{ selected: viewMode === 'list' }}
+              >
+                <Ionicons
+                  name="list-outline"
+                  size={15}
+                  color={viewMode === 'list' ? '#007aff' : '#64748b'}
+                />
+                <Text
+                  style={[
+                    styles.viewToggleText,
+                    viewMode === 'list' && styles.viewToggleTextActive,
+                  ]}
+                >
+                  List View
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.viewToggleBtn,
+                  viewMode === 'graph' && styles.viewToggleBtnActive,
+                ]}
+                onPress={() => setViewMode('graph')}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityState={{ selected: viewMode === 'graph' }}
+              >
+                <Ionicons
+                  name="analytics-outline"
+                  size={15}
+                  color={viewMode === 'graph' ? '#007aff' : '#64748b'}
+                />
+                <Text
+                  style={[
+                    styles.viewToggleText,
+                    viewMode === 'graph' && styles.viewToggleTextActive,
+                  ]}
+                >
+                  Graph View
+                </Text>
+              </TouchableOpacity>
             </View>
           </View>
 
-          {filteredHistory.length > 0 && (
-            <View style={styles.viewModeBar}>
-              <Text style={styles.recordsCountText}>
-                {filteredHistory.length}{' '}
-                {filteredHistory.length === 1 ? 'record' : 'records'}
-              </Text>
-
-              <View style={styles.viewToggleContainer}>
-                <TouchableOpacity
-                  style={[
-                    styles.viewToggleBtn,
-                    viewMode === 'list' && styles.viewToggleBtnActive,
-                  ]}
-                  onPress={() => setViewMode('list')}
-                  activeOpacity={0.75}
-                >
-                  <Ionicons
-                    name="list-outline"
-                    size={15}
-                    color={viewMode === 'list' ? '#007aff' : '#64748b'}
-                  />
-                  <Text
-                    style={[
-                      styles.viewToggleText,
-                      viewMode === 'list' && styles.viewToggleTextActive,
-                    ]}
-                  >
-                    List View
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.viewToggleBtn,
-                    viewMode === 'grid' && styles.viewToggleBtnActive,
-                  ]}
-                  onPress={() => setViewMode('grid')}
-                  activeOpacity={0.75}
-                >
-                  <Ionicons
-                    name="grid-outline"
-                    size={14}
-                    color={viewMode === 'grid' ? '#007aff' : '#64748b'}
-                  />
-                  <Text
-                    style={[
-                      styles.viewToggleText,
-                      viewMode === 'grid' && styles.viewToggleTextActive,
-                    ]}
-                  >
-                    Grid View
-                  </Text>
-                </TouchableOpacity>
+          {filteredHistory.length > 0 && viewMode === 'list' && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.sortBar}
+            >
+              <View style={styles.sortLabelRow}>
+                <Ionicons name="swap-vertical-outline" size={14} color="#64748b" />
+                <Text style={styles.sortLabelText}>Sort:</Text>
               </View>
-            </View>
+              <View style={styles.sortPillsRow}>
+                {sortOptions.map((option) => {
+                  const isActive = sortBy === option.key;
+                  return (
+                    <TouchableOpacity
+                      key={option.key}
+                      style={[styles.sortPill, isActive && styles.sortPillActive]}
+                      onPress={() => setSortBy(option.key)}
+                      activeOpacity={0.75}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isActive }}
+                    >
+                      <Text
+                        style={[
+                          styles.sortPillText,
+                          isActive && styles.sortPillTextActive,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
           )}
 
           {loading ? (
@@ -526,7 +527,7 @@ export const WeightTrackerScreen: React.FC<WeightTrackerScreenProps> = ({ user }
             </View>
           ) : viewMode === 'list' ? (
             <View style={styles.listContainer}>
-              {filteredHistory.map((item) => (
+              {sortedHistory.map((item) => (
                 <View key={item._id} style={styles.listCard}>
                   <View style={styles.listLeft}>
                     <Text style={styles.listDateText}>
@@ -541,26 +542,7 @@ export const WeightTrackerScreen: React.FC<WeightTrackerScreenProps> = ({ user }
               ))}
             </View>
           ) : (
-            <View style={styles.gridContainer}>
-              {filteredHistory.map((item) => (
-                <View
-                  key={item._id}
-                  style={[styles.gridItemWrapper, { width: gridItemWidth }]}
-                >
-                  <View style={styles.gridCard}>
-                    <View>
-                      <Text style={styles.gridDateText} numberOfLines={2}>
-                        {formatDisplayDateWithDay(item.date)}
-                      </Text>
-                      <Text style={styles.gridWeightText}>
-                        {item.weight} <Text style={styles.listWeightUnit}>kg</Text>
-                      </Text>
-                    </View>
-                    {renderChangeIndicator(item)}
-                  </View>
-                </View>
-              ))}
-            </View>
+            <WeightChart records={chartHistory} />
           )}
         </View>
       </ScrollView>

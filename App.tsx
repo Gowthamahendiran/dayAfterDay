@@ -190,11 +190,9 @@ export default function App() {
             <CreateTaskScreen
               userId={currentUser.userId}
               onBack={() => {
-                setTasksTab('Tasks');
                 setCurrentScreen('tasks');
               }}
               onSuccess={() => {
-                setTasksTab('Tasks');
                 setCurrentScreen('tasks');
               }}
             />
