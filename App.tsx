@@ -1,14 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Platform, ActivityIndicator, Image, Text } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { SignupScreen } from './src/screens/SignupScreen';
-import { TodayTasksScreen } from './src/screens/TodayTasksScreen';
-import { CreateTaskScreen } from './src/screens/CreateTaskScreen';
-import { BottomTab } from './src/components/BottomNavigation';
-import { TaskProvider } from './src/context/TaskContext';
-import { WeightProvider } from './src/context/WeightContext';
-import { NoteProvider } from './src/context/NoteContext';
 import {
   waitForAuthReady,
   fetchUserProfile,
@@ -18,15 +12,15 @@ import {
   UserRecord,
 } from './src/services/authService';
 import { styles } from './src/styles/app.styles';
+import { GymLogoutContext, GymProfileContext } from './src/gym-ui/GymLogoutContext';
+import { StartupLoading } from './src/components/StartupLoading';
 
-export type Screen = 'login' | 'signup' | 'tasks' | 'create-task';
+export type Screen = 'login' | 'signup' | 'tasks';
 
-export default function App() {
+export default function App({ children }: { children: React.ReactNode }) {
   const [currentScreen, setCurrentScreen] = useState<Screen>('login');
   const [currentUser, setCurrentUser] = useState<UserRecord | null>(null);
-  const [tasksTab, setTasksTab] = useState<BottomTab>('Tasks');
   const [isInitializing, setIsInitializing] = useState<boolean>(true);
-  const isInitializingRef = useRef<boolean>(false);
 
   // Global web CSS injection to prevent input focus outlines
   useEffect(() => {
@@ -60,9 +54,6 @@ export default function App() {
   useEffect(() => {
     let isMounted = true;
     let authUnsubscribe: (() => void) | null = null;
-
-    if (isInitializingRef.current) return;
-    isInitializingRef.current = true;
 
     const initializeAuthFlow = async () => {
       try {
@@ -99,6 +90,7 @@ export default function App() {
         }
       }
 
+      if (!isMounted) return;
       // Listen for subsequent auth changes (sign-in, sign-out, token refresh)
       authUnsubscribe = subscribeToAuthState((user) => {
         if (!isMounted) return;
@@ -139,67 +131,23 @@ export default function App() {
 
   // Clean loading / splash screen while confirming persisted authentication state
   if (isInitializing) {
-    return (
-      <View
-        style={[
-          styles.container,
-          { justifyContent: 'center', alignItems: 'center' },
-        ]}
-      >
-        <Image
-          source={require('./assets/logo.png')}
-          style={{ width: 64, height: 64, borderRadius: 16, marginBottom: 18 }}
-          resizeMode="contain"
-        />
-        <ActivityIndicator size="large" color="#5246e2" />
-        <Text style={{ marginTop: 14, fontSize: 14, color: '#64748b', fontWeight: '500' }}>
-          Initializing DayAfterDay...
-        </Text>
-      </View>
-    );
+    return <StartupLoading />;
   }
 
   return (
-    <TaskProvider user={currentUser}>
-      <WeightProvider user={currentUser}>
-        <NoteProvider user={currentUser}>
-          <View style={styles.container}>
-          <StatusBar style="auto" />
-          {currentScreen === 'login' && (
-            <LoginScreen
-              onNavigate={setCurrentScreen}
-              onLoginSuccess={handleAuthSuccess}
-            />
-          )}
-          {currentScreen === 'signup' && (
-            <SignupScreen
-              onNavigate={setCurrentScreen}
-              onSignupSuccess={handleAuthSuccess}
-            />
-          )}
-          {currentScreen === 'tasks' && currentUser && (
-            <TodayTasksScreen
-              user={currentUser}
-              onNavigate={setCurrentScreen}
-              onLogout={handleLogout}
-              initialTab={tasksTab}
-              onTabChange={setTasksTab}
-            />
-          )}
-          {currentScreen === 'create-task' && currentUser && (
-            <CreateTaskScreen
-              userId={currentUser.userId}
-              onBack={() => {
-                setCurrentScreen('tasks');
-              }}
-              onSuccess={() => {
-                setCurrentScreen('tasks');
-              }}
-            />
-          )}
-          </View>
-        </NoteProvider>
-      </WeightProvider>
-    </TaskProvider>
+    <GymLogoutContext.Provider value={handleLogout}>
+      <View style={[styles.container, { flex: 1 }]}>
+        <StatusBar style="auto" />
+        {currentScreen === 'login' && (
+          <LoginScreen onNavigate={setCurrentScreen} onLoginSuccess={handleAuthSuccess} />
+        )}
+        {currentScreen === 'signup' && (
+          <SignupScreen onNavigate={setCurrentScreen} onSignupSuccess={handleAuthSuccess} />
+        )}
+        {currentScreen === 'tasks' && currentUser && (
+          <GymProfileContext.Provider value={currentUser}>{children}</GymProfileContext.Provider>
+        )}
+      </View>
+    </GymLogoutContext.Provider>
   );
 }

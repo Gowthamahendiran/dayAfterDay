@@ -20,7 +20,10 @@
       "favicon": "./assets/icon.png"
     },
     "plugins": [
-      "expo-font"
+      "expo-font",
+      "expo-router",
+      "expo-status-bar",
+      "expo-sharing"
     ]
   }
 }

@@ -1,146 +1,69 @@
 import {
-  collection,
-  doc,
-  getDocs,
-  query,
-  where,
-  runTransaction,
-  serverTimestamp,
+  collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, where,
+  type DocumentData,
 } from 'firebase/firestore';
 import { db, auth } from '../config/firebase';
-import { WeightHistoryItem, WeightRecord, WeightTrend } from '../types/weight';
-import { formatLocalDate } from '../utils/dateUtils';
+import type { WeightHistoryFilter, WeightHistoryItem, WeightRecord } from '../types/weight';
+import { formatLocalDate } from '../utils/localDate';
+import {
+  computeWeightHistory, filterWeightHistory, isValidWeight, isWeightDate, weightCollectionPath, weightDocumentPath, weightWrite,
+} from './weightDomain';
 
-export const WEIGHT_COLLECTION = 'weight_tracker';
+export { computeWeightHistory } from './weightDomain';
 
-/**
- * Validates that Firebase Auth has confirmed the user's session before querying Firestore.
- * Returns the guaranteed, authenticated user's UID (auth.currentUser.uid).
- */
-function assertAuthenticatedUser(userId: string): string {
-  if (!userId) {
-    throw new Error('User ID is required to execute weight tracker operations.');
-  }
-  const currentAuth = auth.currentUser;
-  if (!currentAuth) {
-    throw new Error('Missing or insufficient permissions: User is not authenticated.');
-  }
-  if (currentAuth.uid !== userId) {
-    throw new Error('Missing or insufficient permissions: User ID mismatch.');
-  }
-  return currentAuth.uid;
+function authenticatedUid(userId: string): string {
+  const uid = auth.currentUser?.uid;
+  if (!uid || uid !== userId) throw new Error('Sign in to access your weight history.');
+  return uid;
 }
 
-/**
- * Deterministic document ID enforcing the unique (userId, date) constraint in Firestore.
- * A user can only ever have one document per calendar date.
- */
-export function getWeightDocId(userId: string, date: string): string {
-  return `${userId}_${date}`;
+function weightCollection() {
+  return collection(db, ...weightCollectionPath());
 }
 
-/**
- * Computes weight history items with latest-first ordering and change vs. previous recorded entry.
- */
-export function computeWeightHistory(records: WeightRecord[]): WeightHistoryItem[] {
-  const sorted = [...records].sort((a, b) => b.date.localeCompare(a.date));
-
-  return sorted.map((record, index) => {
-    const previousRecord = sorted[index + 1];
-    if (!previousRecord) {
-      return {
-        ...record,
-        change: null,
-        trend: 'initial' as WeightTrend,
-      };
-    }
-
-    const diff = Number((record.weight - previousRecord.weight).toFixed(2));
-    let trend: WeightTrend = 'same';
-    if (diff > 0) {
-      trend = 'up';
-    } else if (diff < 0) {
-      trend = 'down';
-    }
-
-    return {
-      ...record,
-      change: diff,
-      trend,
-    };
-  });
+function readRecord(data: DocumentData, id: string, uid: string): WeightRecord | null {
+  if (data.userId !== uid || !isWeightDate(data.date) || id !== uid + '_' + data.date ||
+      !isValidWeight(data.weight) || (data.unit != null && data.unit !== 'kg')) return null;
+  return { userId: uid, date: data.date, weight: data.weight, unit: 'kg', createdAt: data.createdAt, updatedAt: data.updatedAt };
 }
 
-/**
- * Records the logged-in user's weight for today.
- * Uses a Firestore transaction on the deterministic `${userId}_${date}` document ID
- * so the one-entry-per-day rule is enforced atomically at the database level.
- */
+/** Create or replace the day's weight, retaining the original creation timestamp. */
 export async function addWeightForToday(
   userId: string,
   weightInput: number,
-  dateStr: string = formatLocalDate(new Date())
+  dateStr: string = formatLocalDate(new Date()),
 ): Promise<WeightRecord> {
-  const authUid = assertAuthenticatedUser(userId);
-
-  if (!Number.isFinite(weightInput) || weightInput < 40 || weightInput > 150) {
-    throw new Error('please enter a valid weight');
-  }
-
-  const normalizedWeight = Number(weightInput.toFixed(2));
-  const docId = getWeightDocId(authUid, dateStr);
-  const docRef = doc(db, WEIGHT_COLLECTION, docId);
-
-  await runTransaction(db, async (transaction) => {
-    const existingSnap = await transaction.get(docRef);
-    if (existingSnap.exists()) {
-      throw new Error('You have already recorded your weight for today.');
-    }
-
-    transaction.set(docRef, {
-      _id: docId,
-      userId: authUid,
-      date: dateStr,
-      weight: normalizedWeight,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+  const uid = authenticatedUid(userId);
+  if (!isWeightDate(dateStr)) throw new Error('Enter a valid calendar date.');
+  const ref = doc(db, ...weightDocumentPath(uid, dateStr));
+  await runTransaction(db, async transaction => {
+    const existing = await transaction.get(ref);
+    if (existing.exists() && existing.data().userId !== uid) throw new Error('Weight record owner does not match.');
+    const data = { userId: uid, ...weightWrite(dateStr, weightInput, existing.exists(), serverTimestamp) };
+    if (existing.exists()) transaction.update(ref, data);
+    else transaction.set(ref, data);
   });
-
-  return {
-    _id: docId,
-    userId: authUid,
-    date: dateStr,
-    weight: normalizedWeight,
-  };
+  return { userId: uid, date: dateStr, weight: weightInput, unit: 'kg' };
 }
 
-/**
- * Fetches all weight records belonging to the logged-in user, latest first,
- * with weight change calculated against the previous recorded entry.
- */
-export async function getUserWeightHistory(userId: string): Promise<WeightHistoryItem[]> {
-  const authUid = assertAuthenticatedUser(userId);
+export async function getTodayWeight(userId: string): Promise<WeightRecord | null> {
+  const uid = authenticatedUid(userId);
+  const date = formatLocalDate(new Date());
+  const snapshot = await getDoc(doc(db, ...weightDocumentPath(uid, date)));
+  return snapshot.exists() ? readRecord(snapshot.data(), snapshot.id, uid) : null;
+}
 
-  const weightRef = collection(db, WEIGHT_COLLECTION);
-  const q = query(weightRef, where('userId', '==', authUid));
-  const snapshot = await getDocs(q);
-
+/** Seven and thirty days include today. The default returns all recorded dates. */
+export async function getUserWeightHistory(
+  userId: string, filter: WeightHistoryFilter = 'all',
+): Promise<WeightHistoryItem[]> {
+  const uid = authenticatedUid(userId);
+  // A single-field query avoids requiring a composite userId/date index.
+  const snapshot = await getDocs(query(weightCollection(), where('userId', '==', uid)));
   const records: WeightRecord[] = [];
-  snapshot.forEach((docSnap) => {
-    const data = docSnap.data();
-    if (typeof data.weight === 'number' && typeof data.date === 'string') {
-      records.push({
-        _id: data._id || docSnap.id,
-        userId: data.userId,
-        date: data.date,
-        weight: data.weight,
-        createdAt: data.createdAt,
-        updatedAt: data.updatedAt,
-      });
-    }
+  snapshot.forEach(entry => {
+    const record = readRecord(entry.data(), entry.id, uid);
+    if (record) records.push(record);
   });
-
-  return computeWeightHistory(records);
+  return computeWeightHistory(filterWeightHistory(records, filter));
 }
-
